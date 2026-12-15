@@ -1,50 +1,27 @@
-.sd-title {
-    font-size: 34px;
-    font-weight: 600;
-    letter-spacing: -0.8px;
-    margin: 0 0 28px;
-}
-
-.sd-controls {
+.sd-standalone { max-width: 1050px; margin: 28px auto; padding: 20px; font: 14px system-ui; color: #203933; }
+.sd-standalone #sd-chart { height: 390px; }
+.sd-title { font-size: 24px; }
+.sd-controls { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 12px; }
+.sd-controls > div { min-width: 0; }
+.sd-guide {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 20px;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin-top: 6px;
+    color: #536b64;
+    font-size: 12px;
 }
-
-.sd-filter { width: 230px; max-width: 100%; }
-.sd-order { width: 400px; max-width: 100%; margin-left: auto; }
-
-.sd-controls label {
-    display: block;
-    font-size: 18px;
-    margin-bottom: 8px;
-}
-
-.sd-controls .dash-dropdown,
-.sd-controls .dash-dropdown-trigger {
-    border-radius: 0;
-}
-
-.sd-legend {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    margin: 38px 0 8px 10px;
-    color: #D97706;
-    font-size: 18px;
-    font-weight: 500;
-}
-
-.sd-legend::before {
-    content: "";
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background-color: currentColor;
-}
-
-@media (max-width: 950px) {
-    .sd-order { margin-left: 0; }
-    .sd-filter, .sd-order { flex: 1 1 220px; }
+.sd-legend { display: flex; align-items: center; gap: 6px; color: #80511b; }
+.sd-legend::before { content: ""; width: 9px; height: 9px; border-radius: 3px; background: #D97706; }
+#sd-chart .barlayer .point path { cursor: pointer; }
+.sd-hint { margin: 6px 0 12px; font-size: 13px; color: #425f55; }
+.sd-hint strong { color: #185237; font-weight: 700; }
+.sd-selection { color: #425f55; font-size: 12px; }
+.sd-selection h3 { margin: 4px 0 6px; font-size: 12px; font-weight: 600; }
+.sd-names { background: #e6f3eb; padding: 8px 10px; border-radius: 8px; }
+.sd-note { color: #536b64; }
+@media (max-width: 540px) {
+    .sd-controls { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .sd-order { grid-column: 1 / -1; }
 }

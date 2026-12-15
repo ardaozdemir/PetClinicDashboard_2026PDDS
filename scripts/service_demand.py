@@ -143,11 +143,11 @@ def create_chart(
     colors = [
         "#D97706"
         if ratio == highest_ratio and highest_ratio > 0
-        else "#14532D"
+        else "#265C42"
         for ratio in summary["services_per_vet"]
     ]
 
-    metric_label = "Number of services performed"
+    metric_label = "Services"
     text_format = ",.0f"
 
     fig = go.Figure()
@@ -161,6 +161,7 @@ def create_chart(
             marker=dict(
                 color=colors,
                 line=dict(width=0),
+                cornerradius=6,
             ),
             width=0.5,
             text=[
@@ -185,20 +186,21 @@ def create_chart(
     # Column headers.
     headers = [
         (0.00, metric_label, "left"),
-        (0.76, "Qualified vets", "center"),
-        (0.93, "Services / vet", "center"),
+        (0.76, "Vets", "center"),
+        (0.93, "Per vet", "center"),
     ]
 
     for x, label, anchor in headers:
         fig.add_annotation(
             x=x,
-            y=1.12,
+            y=1.02,
+            yanchor="bottom",
             xref="paper",
             yref="paper",
             text=f"<b>{label}</b>",
             showarrow=False,
             xanchor=anchor,
-            font=dict(size=13, color="#374151"),
+            font=dict(size=11, color="#526B66"),
         )
 
     # Display specialty coverage and services per vet.
@@ -209,7 +211,7 @@ def create_chart(
             and highest_ratio > 0
         )
 
-        color = "#D97706" if highlight else "#14532D"
+        color = "#D97706" if highlight else "#265C42"
 
         ratio_text = (
             f"{row.services_per_vet:,.1f}"
@@ -226,7 +228,7 @@ def create_chart(
             showarrow=False,
             xanchor="center",
             font=dict(
-                size=16,
+                size=13,
                 color="#D97706" if highlight else "#111827",
             ),
         )
@@ -239,7 +241,7 @@ def create_chart(
             text=f"<b>{ratio_text}</b>",
             showarrow=False,
             xanchor="center",
-            font=dict(size=16, color=color),
+            font=dict(size=13, color=color),
         )
 
     # Vertical column separators.
@@ -260,22 +262,23 @@ def create_chart(
     fig.update_layout(
         template="plotly_white",
         height=420,
-        margin=dict(l=20, r=20, t=65, b=35),
+        margin=dict(l=4, r=10, t=30, b=25),
         showlegend=False,
         font=dict(
             family="Arial, sans-serif",
-            size=13,
-            color="#1F2937",
+            size=11,
+            color="#334155",
         ),
         xaxis=dict(
             domain=[0, 0.63],
-            range=[0, max_value * 1.2 if max_value > 0 else 1],
+            range=[0, max_value * 1.32 if max_value > 0 else 1],
             showgrid=True,
-            gridcolor="#E5E7EB",
+            gridcolor="#EDF3EF",
             zeroline=False,
             fixedrange=True,
         ),
         yaxis=dict(
+            ticksuffix="  ",
             categoryorder="array",
             categoryarray=summary["category"].tolist(),
             automargin=True,
@@ -298,51 +301,12 @@ def create_vet_details(selected_category):
         vets["specialty"] == selected_category
     ].drop_duplicates("vet_id")
 
-    count = len(qualified)
+    names = ", ".join(qualified["vet_name"]) or "No registered specialist"
+    return html.Div([
+        html.H3(f"Qualified veterinarians ({len(qualified)}) · {selected_category}"),
+        html.Div(names, className="sd-names"),
+    ], className="sd-selection")
 
-    vet_label = "vet" if count == 1 else "vets"
-
-    return html.Div(
-        [
-            html.H4(
-                f"Qualified veterinarians — "
-                f"{selected_category} ({count} {vet_label})",
-                style={
-                    "margin": "0 0 14px 0",
-                    "fontSize": "16px",
-                    "color": "#1F2937",
-                },
-            ),
-
-            html.Div(
-                [
-                    html.Div(
-                        [
-                            html.Strong(row.vet_name),
-                            html.Span(
-                                " — Qualified",
-                                style={"color": "#6B7280"},
-                            ),
-                        ],
-                        style={
-                            "marginBottom": "8px",
-                            "fontSize": "14px",
-                        },
-                    )
-                    for row in qualified.itertuples()
-                ]
-            ) if count > 0 else html.P(
-                "No registered specialist found."
-            ),
-        ],
-        style={
-            "backgroundColor": "#F9FAFB",
-            "border": "1px solid #E5E7EB",
-            "borderRadius": "10px",
-            "padding": "20px 24px",
-            "marginTop": "12px",
-        },
-    )
 
 # ============================================================
 # 5. Dashboard layout
@@ -356,11 +320,11 @@ def service_filter(label, component_id, options, value, class_name="sd-filter"):
     ], className=class_name)
 
 
-def build_layout():
+def build_layout(compact=False):
 
     return html.Div(
         [
-            html.H2("Service demand & specialty coverage", className="sd-title"),
+            html.H2("Service demand & specialty coverage", className="sd-title") if not compact else None,
             dcc.Store(id="sd-selected-category"),
             html.Div(
                 [
@@ -372,43 +336,37 @@ def build_layout():
                                    ["All", *time_blocks], "All"),
                     service_filter("Order by", "sd-metric", [
                         {"label": "Service frequency", "value": "frequency"},
-                        {"label": "Services per qualified vet", "value": "services_per_vet"},
+                        {"label": "Services per vet" if compact else "Services per qualified vet", "value": "services_per_vet"},
                     ], "services_per_vet", "sd-order"),
                 ],
                 className="sd-controls",
             ),
-            html.Div("Highest services per qualified vet", className="sd-legend"),
+            html.Div([
+                html.Span("Highest services per qualified vet", className="sd-legend"),
+            ], className="sd-guide"),
 
             # Main visualization
             dcc.Graph(
                 id="sd-chart",
+                responsive=True,
                 config={"displayModeBar": False},
             ),
 
-            # Qualified veterinarian details
-            html.Div(id="sd-vet-details"),
+            html.P([
+                html.Strong("Click a bar"),
+                " to see qualified vets for that service.",
+            ], className="sd-hint"),
 
-            # Metric definition
+            # Qualified veterinarian details
+            html.Div(id="sd-vet-details", **{"aria-live": "polite"}),
+
             html.P(
-                "Qualified vet counts reflect registered specialties "
-                "across the entire clinic. Services per vet measures "
-                "service demand relative to specialty coverage, "
-                "not individual veterinarian workload.",
-                style={
-                    "fontSize": "12px",
-                    "color": "#6B7280",
-                    "lineHeight": "1.6",
-                    "marginTop": "16px",
-                },
-            ),
+                "The vet count includes all registered specialists for the category. Per vet divides "
+                "filtered service volume by that count, regardless of shift.",
+                className="sd-note",
+            ) if not compact else None,
         ],
-        style={
-            "fontFamily": "Arial, sans-serif",
-            "backgroundColor": "#FFFFFF",
-            "maxWidth": "1100px",
-            "margin": "30px auto",
-            "padding": "24px",
-        },
+        className="sd-view" if compact else "sd-view sd-standalone",
     )
 
 
@@ -416,7 +374,7 @@ def build_layout():
 # 6. Dashboard callbacks
 # ============================================================
 
-def register_callbacks(app):
+def register_callbacks(app, periods=None):
 
     @app.callback(
         Output("sd-chart", "figure"),
@@ -426,6 +384,7 @@ def register_callbacks(app):
         Input("sd-time-block", "value"),
         Input("sd-metric", "value"),
         Input("sd-chart", "clickData"),
+        *([Input("dvc-period-dropdown", "value")] if periods else []),
         State("sd-selected-category", "data"),
     )
     def update_chart(
@@ -433,10 +392,11 @@ def register_callbacks(app):
         time_block,
         metric,
         click_data,
-        selected_category,
+        *selection,
     ):
-
-        summary = summarize_services(weekday, time_block)
+        selected_category = selection[-1]
+        start, end = periods[selection[0]] if periods else (None, None)
+        summary = summarize_services(weekday, time_block, start, end)
 
         # Identify the highest services per qualified vet.
         valid = summary.dropna(subset=["services_per_vet"])
@@ -460,6 +420,7 @@ def register_callbacks(app):
         elif ctx.triggered_id in [
             "sd-weekday",
             "sd-time-block",
+            "dvc-period-dropdown",
         ]:
             selected_category = highest_category
 
@@ -472,6 +433,8 @@ def register_callbacks(app):
             weekday=weekday,
             time_block=time_block,
             metric=metric,
+            start_date=start,
+            end_date=end,
             selected_category=selected_category,
         )
 

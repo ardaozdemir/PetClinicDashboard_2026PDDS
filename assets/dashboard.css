@@ -1,0 +1,89 @@
+body:has(.clinic-dashboard) { margin: 0; background: #f2f6f4; }
+.clinic-dashboard {
+    --plot-height: clamp(196px, calc(50dvh - 332px), 410px);
+    margin: auto;
+    max-width: 1840px;
+    padding: 10px 18px;
+    font: 14px system-ui, sans-serif;
+    color: #203933;
+}
+.clinic-header, .clinic-fields, .clinic-panel h2 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.clinic-header { justify-content: space-between; margin-bottom: 10px; }
+.clinic-header h1 { font-size: clamp(21px, 2vw, 30px); letter-spacing: -.035em; margin: 0; }
+.clinic-header .clinic-field { width: 210px; }
+.clinic-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: stretch;
+}
+.clinic-panel {
+    min-width: 0;
+    padding: 12px 16px;
+    background: white;
+    border: 1px solid #dde8e2;
+    border-radius: 15px;
+    box-shadow: 0 2px 6px #214c3905;
+}
+.clinic-panel h2 { font-size: clamp(16px, 1.28vw, 21px); margin: 0 0 8px; gap: 9px; }
+.clinic-panel h2 span {
+    color: #265c42;
+    background: #e5f2e9;
+    font: 600 12px system-ui;
+    border-radius: 7px;
+    padding: 4px 7px;
+}
+.clinic-fields .clinic-field { flex: 1; max-width: 225px; min-width: 0; }
+.clinic-panel .dash-graph { height: var(--plot-height) !important; }
+.clinic-panel footer { color: #425f55; font-size: 12px; overflow-x: auto; }
+.clinic-panel footer h3 { margin: 4px 0 6px; font-size: 12px; font-weight: 600; }
+.clinic-panel footer p { margin: 4px 0; line-height: 1.5; }
+#decision-note { background: #e6f3eb; padding: 8px 10px; border-radius: 8px; margin-top: 8px; }
+#dvc-selected-block-banner > div { padding: 4px 0 !important; margin: 0 !important; }
+#dvc-selected-block-banner > div > div:first-child { flex-wrap: wrap; }
+#block-details td, #block-details th { padding: 3px 6px !important; }
+#dvc-ratio-cards-container { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; }
+@media (max-width: 980px) {
+    .clinic-grid { grid-template-columns: minmax(0, 1fr); }
+    .clinic-dashboard { --plot-height: 275px; padding: 10px; }
+}
+@media (max-width: 540px) {
+    .clinic-header, .clinic-fields { flex-wrap: wrap; }
+    .clinic-fields .clinic-field { flex-basis: 125px; }
+    .clinic-panel { padding: 12px 9px; }
+    .clinic-panel .dash-graph { min-width: 420px; }
+    .clinic-panel { overflow-x: auto; }
+}
+
+/* The legend already names both axes. Keep the empty-state annotation. */
+.clinic-panel #dvc-demand-coverage-chart .infolayer:has(.legend) .annotation {
+    display: none;
+}
+.clinic-panel #species-chart { height: calc(var(--plot-height) + 21px) !important; }
+
+/* Shared dropdown labels and controls */
+.sd-controls label, .clinic-field label {
+    display: block;
+    margin-bottom: 3px;
+    font: 500 12px system-ui;
+    color: #536b64;
+}
+:is(.sd-controls, .clinic-field) .dash-dropdown {
+    background: #f7faf8;
+    border: 1px solid #ccddd4;
+    border-radius: 8px;
+    color: #203933;
+    font: 13px system-ui;
+}
+:is(.sd-controls, .clinic-field) .dash-dropdown-trigger {
+    background: transparent;
+    min-height: 30px;
+    padding: 0 10px;
+}
+:is(.sd-controls, .clinic-field) .dash-dropdown:focus-within {
+    outline: 2px solid #88b49e;
+}
