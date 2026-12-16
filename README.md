@@ -1,92 +1,27 @@
-# Veterinary Clinic Operations Dashboard
+# Veterinary Clinic Workforce Planning Dashboard
 
-## Project Overview
+**Target user** — Clinic Manager<br>
+**Decision level** — Strategic workforce planning and tactical workforce allocation
 
-This project aims to develop an interactive, data-driven dashboard for a fictional single-location veterinary clinic that provides consultations, treatments, and other veterinary services.
+## Decision to support
 
-The dashboard is designed to help clinic managers make **tactical decisions about weekly appointment scheduling and veterinarian coverage**, based on historical appointment demand, service mix, and workload distribution.
+**Does the clinic need to hire additional veterinarians? If so, what service specialties and species expertise should they have, and during which appointment time blocks should they be scheduled?**
 
-- **Target User:** Clinic manager responsible for weekly scheduling and resource allocation.
-- **Decision:** Whether and how to adjust next week's appointment slots and veterinarian coverage.
-- **Decision Level:** Tactical — short-term resource allocation and weekly planning.
+The dashboard helps clinic managers make sustainable workforce planning decisions by evaluating appointment demand, veterinarian workload, and existing specialty and species expertise coverage.
 
-## Dataset
+## Decision flow
 
-The project will use **synthetic veterinary clinic data covering January–October 2026**, including:
+**Whether to hire → Who to hire → When to schedule**
 
-- Pet and owner information
-- Appointment records
-- Veterinarian assignments
-- Veterinary services and associated fees
+1. **Whether to hire** — Evaluate whether veterinarians experience persistently high workloads and whether existing staff can accommodate demand through reallocation.
+2. **Who to hire** — Identify service categories with high demand relative to specialty coverage and determine which pet species require additional expertise.
+3. **When to schedule** — Identify recurring high-demand time blocks where additional veterinary coverage would be most beneficial.
 
-The dataset will be designed to reflect plausible weekday, hourly, and seasonal demand patterns.
+## User questions
 
-All data are fictional and generated for educational purposes. No real veterinary clinic or patient records are used.
-
-## Dashboard Questions
-
-The dashboard will address four complementary questions:
-
-1. **Peak Appointment Periods:** Which weekdays and appointment start hours have the highest completed-visit volume?
-2. **Service Demand:** Which service categories are most frequently performed and generate the highest gross fees?
-3. **Veterinarian Workload:** How are completed appointments distributed across veterinarians and weekdays?
-4. **Patient Mix:** Which pet species account for the most completed appointments?
-
-Together, these questions aim to support appointment capacity planning and veterinarian workload allocation.
-
-## Tech Stack
-
-- **Python** — Application development and data processing
-- **SQLite** — Relational database management
-- **pandas** — Data manipulation and aggregation
-- **Plotly** — Interactive data visualizations
-- **Dash** — Dashboard application framework
-
-## Project Structure
-
-```text
-pet-clinic-dashboard/
-├── data/               # SQLite database and synthetic data
-├── scripts/            # Database creation and data preparation
-├── assets/             # Static assets
-├── docs/               # ERD and project documentation
-├── app.py              # Main Dash application
-├── requirements.txt    # Python dependencies
-├── .gitignore          # Git exclusion rules
-└── README.md           # Project documentation
-```
-
-## Getting Started
-
-### 1. Install Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 2. Run the Dashboard
-
-Once the application is implemented, run:
-
-```bash
-python app.py
-```
-
-The dashboard will be accessible locally through the address displayed in the terminal.
-
-*Note: Setup instructions will be updated as development progresses.*
-
-## Team
-
-**Team 04 — Programming for Data-driven Systems (PDDS), 2026**
-
-- Arda
-- Austine
-- Eileen
-- Enrico
-
-## Data Source
-
-This project uses a synthetic dataset created for educational purposes. The database structure and simulated records are designed to support the dashboard's analytical questions.
-
-No real veterinary clinic records, personal information, or medical conclusions are involved.
+| View | Member | User question | Decision supported |
+| --- | --- | --- | --- |
+| 01 | Enrico | Which appointment time blocks consistently experience high demand relative to existing veterinary coverage? | Whether to hire & When to schedule |
+| 02 | Eileen | Does the current veterinary workforce experience sustained workload pressure that may justify additional hiring? | Whether to hire |
+| 03 | Austine | Which service categories have the highest demand per qualified veterinarian? | What specialty to hire |
+| 04 | Arda | Which pet species experience high appointment demand relative to existing veterinary expertise, and during which time blocks? | What species expertise to hire & When to schedule |
