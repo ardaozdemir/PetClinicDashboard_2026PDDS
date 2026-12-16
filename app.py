@@ -1,41 +1,21 @@
-"""Run the integrated clinic dashboard with python app.py."""
+"""Dashboard shell. Each team member owns their data, metrics and figures.
 
-import sqlite3
-from contextlib import closing
+For a fully self-contained view, expose build_layout(compact=True) and
+register_callbacks(app, periods=...). The shared period input is
+dvc-period-dropdown.value. Existing standalone APIs are wired below.
+"""
+from importlib import import_module
+from inspect import signature
 
-import pandas as pd
-import plotly.graph_objects as go
 from dash import Dash, Input, Output, dcc, html
 from dash.exceptions import PreventUpdate
 
 from scripts import demand_vs_coverage as demand
 from scripts import service_demand as services
 from scripts import species_coverage as species
-from scripts.time_blocks import TIME_BLOCKS, get_time_block
-
-
+from scripts.time_blocks import TIME_BLOCKS
 
 PERIODS = demand.PERIOD_RANGES
-
-
-# The standalone workload module opens a different database at import time.
-# Keep the integrated view read-only and use the same 160-hour assumption.
-MONTHLY_HOURS = 160
-THRESHOLD = 90
-COLORS = ["#285E4B", "#6FAF95", "#A6C49C", "#AAB4B1", "#86A99C"]
-
-
-def monthly_workload():
-    with closing(sqlite3.connect(demand.DB_PATH.as_uri() + "?mode=ro", uri=True)) as db:
-        rows = pd.read_sql_query("""
-            SELECT substr(a.start_time, 1, 7) AS month, v.vet_name,
-                   SUM((julianday(a.end_time) - julianday(a.start_time)) * 24) AS hours
-            FROM Appointment a JOIN Veterinarian v USING (vet_id)
-            WHERE lower(trim(a.status)) = 'completed' AND a.end_time IS NOT NULL
-            GROUP BY month, v.vet_name
-        """, db)
-    hours = rows.pivot(index="month", columns="vet_name", values="hours")
-    return hours.fillna(0) * 100 / MONTHLY_HOURS
 
 
 def field(label, key, options, value):
@@ -56,94 +36,69 @@ def panel(number, title, children):
     ], className="clinic-panel")
 
 
-def block_demand(appointments, blocks):
-    """Average daily counts over every calendar day, including zero-visit days."""
-    daily = (appointments[appointments["status"].eq("completed")]
-             .groupby(["date", "time"])
-             .agg(appointments=("app_id", "nunique"), vets=("vet_id", "nunique")))
-    frames = []
-    for period, (start, end) in PERIODS.items():
-        dates = pd.date_range(start, end)
-        grid = pd.MultiIndex.from_product([dates, blocks], names=["date", "time_block"])
-        counts = daily.rename_axis(grid.names).reindex(grid, fill_value=0).reset_index()
-        counts["weekday"] = counts["date"].dt.day_name()
-        cols = ["appointments", "vets"]
-        for group in [["weekday", "time_block"], ["time_block"]]:
-            means = counts.groupby(group)[cols].mean().reset_index()
-            if "weekday" not in means:
-                means["weekday"] = "All Weekdays"
-            means["period"] = period
-            means["appts_per_vet"] = means.appointments.div(
-                means.vets.where(means.vets > 0)).fillna(0).round(1)
-            frames.append(means.rename(columns={
-                "appointments": "avg_appointments", "vets": "avg_assigned_vets"
-            }).round(1))
-    return pd.concat(frames, ignore_index=True)
+def pending(owner, reason):
+    return [html.Div([
+        html.Strong(f"Pending update · {owner}"),
+        html.P(reason),
+    ], role="status", style={"background": "#eef6f1", "padding": "16px",
+                             "borderRadius": "8px", "color": "#425f55"})]
 
 
-def create_app():
-    app = Dash(__name__, title="Pet Clinic | Workforce planning", update_title=None)
-    appointments = species.load_appointments(species.DB_PATH)
-    appointments["time"] = appointments["start_time"].map(get_time_block)
-    times = TIME_BLOCKS
-    # The standalone View 01 callback validates clicks against these module settings.
-    demand.TIME_BLOCKS = list(times)
-    demand.DEFAULT_SELECTED_BLOCK = times[-1]
-    workload = monthly_workload()
-    all_vets = "All veterinarians"
-    app.layout = html.Main([
-        html.Header([
-            html.H1("Veterinary workforce planning"),
-            field("Analysis period · All views", "dvc-period-dropdown",
-                  PERIODS, next(iter(PERIODS))),
-        ], className="clinic-header"),
+def integrated_view(app, module):
+    layout = module.build_layout(compact=True)
+    module.register_callbacks(app, periods=PERIODS)
+    return [layout]
+
+
+def supports_integration(module):
+    return (hasattr(module, "build_layout") and hasattr(module, "register_callbacks")
+            and "compact" in signature(module.build_layout).parameters
+            and "periods" in signature(module.register_callbacks).parameters)
+
+
+def demand_view(app):
+    if supports_integration(demand):
+        return integrated_view(app, demand)
+    if tuple(demand.TIME_BLOCKS) != tuple(TIME_BLOCKS):
+        return pending("Enrico", "View 01 still uses individual start times. "
+                       "Update the demand calculation and controls to use the shared time blocks.")
+    data = demand.load_demand_coverage_data()
+    if set(data["time_block"]) != set(TIME_BLOCKS):
+        return pending("Enrico", "The demand data does not cover all four time blocks.")
+    demand.register_callbacks(app, data)
+    return [
         html.Div([
-            panel("01", "Appointment demand & vet coverage", [
-                html.Div([
-                    field("Weekday", "dvc-weekday-dropdown", demand.WEEKDAY_OPTIONS, "Monday"),
-                    field("Time block", "dvc-timeblock-dropdown", ["All", *times],
-                          demand.DEFAULT_SELECTED_BLOCK),
-                ], className="clinic-fields"),
-                graph("dvc-demand-coverage-chart"),
-                html.Footer([
-                    html.H3("Appointments per assigned vet"),
-                    html.Div(id="dvc-ratio-cards-container"),
-                    html.Div(id="dvc-selected-block-banner"),
-                ]),
-            ]),
-            panel("02", "Veterinarian workload over time", [
-                html.Div([field("Veterinarian", "vet-filter", [all_vets, *workload.columns],
-                                all_vets)], className="clinic-fields"),
-                graph("workload-chart"),
-                html.Footer([
-                    html.H3("Workload estimate · 160 hours per vet per month"),
-                    html.P("Completed appointment hours divided by assumed working hours. "
-                           "The clinic average includes all veterinarians."),
-                    html.Div(id="decision-note"),
-                ]),
-            ]),
-            panel("03", "Service demand & specialty coverage",
-                  [services.build_layout(compact=True)]),
-            panel("04", "Species demand & vet coverage", [
-                html.Div([
-                    field("Weekday", "weekday", species.WEEKDAYS, "Monday"),
-                    field("Time block", "start-time", times, times[-1]),
-                    field("Show", "species-mode", [
-                        {"label": "Avg. visits", "value": "average_visits"},
-                        {"label": "Vets observed", "value": "vets"},
-                    ], "average_visits"),
-                ], className="clinic-fields"),
-                graph("species-chart"),
-                html.Footer([
-                    html.H3(id="block-title"),
-                    html.Div(id="block-details"),
-                ]),
-            ]),
-        ], className="clinic-grid"),
-    ], className="clinic-dashboard")
+            field("Weekday", "dvc-weekday-dropdown", demand.WEEKDAY_OPTIONS, "Monday"),
+            field("Time block", "dvc-timeblock-dropdown", demand.TIME_BLOCK_FILTER_OPTIONS,
+                  demand.DEFAULT_SELECTED_BLOCK),
+        ], className="clinic-fields"),
+        graph("dvc-demand-coverage-chart"),
+        html.Footer([
+            html.H3("Appointments per assigned vet"),
+            html.Div(id="dvc-ratio-cards-container"),
+            html.Div(id="dvc-selected-block-banner"),
+        ]),
+    ]
 
-    demand.register_callbacks(app, block_demand(appointments, times))
-    services.register_callbacks(app, periods=PERIODS)
+
+def workload_view(app):
+    # The original standalone script opens its own database on import.
+    try:
+        workload = import_module("veterinarian_workload_from_db_only")
+    except FileNotFoundError as error:
+        app.logger.warning("View 02 unavailable: %s", error)
+        return pending("Eileen", "View 02 could not load its database. "
+                       "Use data/pet_clinic.db in the workload module.")
+    if supports_integration(workload):
+        return integrated_view(app, workload)
+
+    # A standalone module may still point to an old copy on another computer.
+    from pathlib import Path
+    source = getattr(workload, "DB_PATH", getattr(workload, "DB_FILE", None))
+    if not source or (Path(workload.__file__).parent / source).resolve() != services.DB_PATH.resolve():
+        return pending("Eileen", "The workload module must use data/pet_clinic.db.")
+
+    all_vets = "All veterinarians"
 
     @app.callback(
         Output("workload-chart", "figure"), Output("decision-note", "children"),
@@ -151,38 +106,34 @@ def create_app():
     )
     def update_workload(selected_vet, period):
         start, end = PERIODS[period]
-        months = pd.period_range(start, end, freq="M")
-        values = workload.reindex(months.astype(str), fill_value=0)
-        labels = months.strftime("%b").tolist()
-        fig = go.Figure()
-        for index, vet in enumerate(values):
-            active = selected_vet in (all_vets, vet)
-            fig.add_scatter(
-                x=labels, y=values[vet].round(2).tolist(), name=vet, mode="lines+markers",
-                line=dict(color=COLORS[index % len(COLORS)], width=3 if active else 1.7),
-                opacity=1 if active else 0.22, marker_size=6,
-                hovertemplate="%{y:.1f}%<extra>%{fullData.name}</extra>",
-            )
-        fig.add_scatter(x=labels, y=values.mean(axis=1).round(2).tolist(),
-                        name="Clinic average", mode="lines",
-                        line=dict(color="#4B4B4B", dash="dash"))
-        fig.add_hline(y=THRESHOLD, line_dash="dot", line_color="#D49A68",
-                      annotation_text=f"{THRESHOLD}% workload threshold",
-                      annotation_position="top left", annotation_font_color="#B86926")
-        selected = values if selected_vet == all_vets else values[[selected_vet]]
-        peak = selected.max().max()
-        count = (selected >= THRESHOLD).any(axis=1).sum()
-        note = (f"Peak monthly workload · {peak:.1f}%   ·   "
-                f"Months at or above {THRESHOLD}% · {count} of {len(months)}")
-        fig.update_layout(
-            template="plotly_white", hovermode="x unified",
-            yaxis=dict(range=[0, max(100, peak + 5, values.max().max())],
-                       ticksuffix="%", dtick=20),
-            title_text="", margin=dict(t=15, l=54, b=32, r=12),
-            font=dict(size=11), xaxis_title=None, yaxis_title=None,
-            legend=dict(orientation="h", y=-0.16, yanchor="top", font=dict(size=10)),
+        params = signature(workload.update_dashboard).parameters
+        if "start_date" in params and "end_date" in params:
+            return workload.update_dashboard(selected_vet, start_date=start, end_date=end)
+        if "months" in params:
+            months = workload.MONTH_LABELS[int(start[5:7])-1:int(end[5:7])]
+            return workload.update_dashboard(selected_vet, months=months)
+        if period == next(iter(PERIODS)):
+            return workload.update_dashboard(selected_vet)
+        return {"data": [], "layout": {"xaxis": {"visible": False}, "yaxis": {"visible": False}}}, (
+            "View 02 only supports the full period until the workload module handles date ranges."
         )
-        return fig, note
+
+    return [
+        html.Div([field("Veterinarian", "vet-filter", [all_vets, *workload.VETS],
+                        all_vets)], className="clinic-fields"),
+        graph("workload-chart"),
+        html.Footer(html.Div(id="decision-note")),
+    ]
+
+
+def species_view(app):
+    if supports_integration(species):
+        return integrated_view(app, species)
+    appointments = species.load_appointments(species.DB_PATH)
+    times = TIME_BLOCKS
+    if set(appointments["time"]) != set(times):
+        return pending("Arda", "View 04 still returns appointment start times. "
+                       "Use the shared time blocks in load_appointments().")
 
     @app.callback(Output("start-time", "value"), Input("species-chart", "clickData"),
                   prevent_initial_call=True)
@@ -201,11 +152,37 @@ def create_app():
     def update_species(period, weekday, slot, metric):
         summary, days = species.summarize_coverage(appointments, *PERIODS[period], weekday, times)
         fig = species.block_heatmap(summary, times, slot, days, metric=metric)
-        fig.update_xaxes(tickfont_size=11)
-        fig.update_layout(margin=dict(l=65, r=12, t=8, b=48))
-        fig.update_traces(colorbar_y=-0.17, colorbar_thickness=7, selector=dict(type="heatmap"))
         return fig, f"Visit details · {weekday} {slot}", species.block_details(summary, slot, days)
 
+    return [
+        html.Div([
+            field("Weekday", "weekday", species.WEEKDAYS, "Monday"),
+            field("Time block", "start-time", times, times[-1]),
+            field("Show", "species-mode", [
+                {"label": "Avg. visits", "value": "average_visits"},
+                {"label": "Vets observed", "value": "vets"},
+            ], "average_visits"),
+        ], className="clinic-fields"),
+        graph("species-chart"),
+        html.Footer([html.H3(id="block-title"), html.Div(id="block-details")]),
+    ]
+
+
+def create_app():
+    app = Dash(__name__, title="Pet Clinic | Workforce planning", update_title=None)
+    app.layout = html.Main([
+        html.Header([
+            html.H1("Veterinary workforce planning"),
+            field("Analysis period · All views", "dvc-period-dropdown",
+                  PERIODS, next(iter(PERIODS))),
+        ], className="clinic-header"),
+        html.Div([
+            panel("01", "Appointment demand & vet coverage", demand_view(app)),
+            panel("02", "Veterinarian workload over time", workload_view(app)),
+            panel("03", "Service demand & specialty coverage", integrated_view(app, services)),
+            panel("04", "Species demand & vet coverage", species_view(app)),
+        ], className="clinic-grid"),
+    ], className="clinic-dashboard")
     return app
 
 
