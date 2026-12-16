@@ -1,6 +1,11 @@
 import sqlite3
 from pathlib import Path
 
+if __package__:
+    from .time_blocks import TIME_BLOCKS, get_time_block
+else:
+    from time_blocks import TIME_BLOCKS, get_time_block
+
 import pandas as pd
 import plotly.graph_objects as go
 from dash import Dash, Input, Output, State, ctx, dcc, html
@@ -40,7 +45,8 @@ with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
 services["start_time"] = pd.to_datetime(services["start_time"])
 services["date"] = services["start_time"].dt.normalize()
 services["weekday"] = services["start_time"].dt.day_name()
-services["time_block"] = services["start_time"].dt.strftime("%H:%M")
+
+services["time_block"] = services["start_time"].map(get_time_block)
 
 # Map veterinarians to individual specialties.
 vets["specialty"] = vets["specialty"].str.split(",")
@@ -51,8 +57,6 @@ weekdays = [
     "Monday", "Tuesday", "Wednesday", "Thursday",
     "Friday", "Saturday", "Sunday",
 ]
-
-time_blocks = sorted(services["time_block"].unique())
 
 
 # ============================================================
@@ -332,8 +336,8 @@ def build_layout(compact=False):
                         {"label": "All", "value": "All days"},
                         *[{"label": day, "value": day} for day in weekdays],
                     ], "All days"),
-                    service_filter("Time slot", "sd-time-block",
-                                   ["All", *time_blocks], "All"),
+                    service_filter("Time block", "sd-time-block",
+                                   ["All", *TIME_BLOCKS], "All"),
                     service_filter("Order by", "sd-metric", [
                         {"label": "Service frequency", "value": "frequency"},
                         {"label": "Services per vet" if compact else "Services per qualified vet", "value": "services_per_vet"},

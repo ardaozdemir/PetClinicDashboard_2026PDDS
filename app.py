@@ -11,6 +11,7 @@ from dash.exceptions import PreventUpdate
 from scripts import demand_vs_coverage as demand
 from scripts import service_demand as services
 from scripts import species_coverage as species
+from scripts.time_blocks import TIME_BLOCKS, get_time_block
 
 
 
@@ -55,10 +56,39 @@ def panel(number, title, children):
     ], className="clinic-panel")
 
 
+def block_demand(appointments, blocks):
+    """Average daily counts over every calendar day, including zero-visit days."""
+    daily = (appointments[appointments["status"].eq("completed")]
+             .groupby(["date", "time"])
+             .agg(appointments=("app_id", "nunique"), vets=("vet_id", "nunique")))
+    frames = []
+    for period, (start, end) in PERIODS.items():
+        dates = pd.date_range(start, end)
+        grid = pd.MultiIndex.from_product([dates, blocks], names=["date", "time_block"])
+        counts = daily.rename_axis(grid.names).reindex(grid, fill_value=0).reset_index()
+        counts["weekday"] = counts["date"].dt.day_name()
+        cols = ["appointments", "vets"]
+        for group in [["weekday", "time_block"], ["time_block"]]:
+            means = counts.groupby(group)[cols].mean().reset_index()
+            if "weekday" not in means:
+                means["weekday"] = "All Weekdays"
+            means["period"] = period
+            means["appts_per_vet"] = means.appointments.div(
+                means.vets.where(means.vets > 0)).fillna(0).round(1)
+            frames.append(means.rename(columns={
+                "appointments": "avg_appointments", "vets": "avg_assigned_vets"
+            }).round(1))
+    return pd.concat(frames, ignore_index=True)
+
+
 def create_app():
     app = Dash(__name__, title="Pet Clinic | Workforce planning", update_title=None)
     appointments = species.load_appointments(species.DB_PATH)
-    times = tuple(sorted(appointments["time"].unique()))
+    appointments["time"] = appointments["start_time"].map(get_time_block)
+    times = TIME_BLOCKS
+    # The standalone View 01 callback validates clicks against these module settings.
+    demand.TIME_BLOCKS = list(times)
+    demand.DEFAULT_SELECTED_BLOCK = times[-1]
     workload = monthly_workload()
     all_vets = "All veterinarians"
     app.layout = html.Main([
@@ -71,7 +101,7 @@ def create_app():
             panel("01", "Appointment demand & vet coverage", [
                 html.Div([
                     field("Weekday", "dvc-weekday-dropdown", demand.WEEKDAY_OPTIONS, "Monday"),
-                    field("Time slot", "dvc-timeblock-dropdown", demand.TIME_BLOCK_FILTER_OPTIONS,
+                    field("Time block", "dvc-timeblock-dropdown", ["All", *times],
                           demand.DEFAULT_SELECTED_BLOCK),
                 ], className="clinic-fields"),
                 graph("dvc-demand-coverage-chart"),
@@ -97,7 +127,7 @@ def create_app():
             panel("04", "Species demand & vet coverage", [
                 html.Div([
                     field("Weekday", "weekday", species.WEEKDAYS, "Monday"),
-                    field("Time slot", "start-time", times, times[0]),
+                    field("Time block", "start-time", times, times[-1]),
                     field("Show", "species-mode", [
                         {"label": "Avg. visits", "value": "average_visits"},
                         {"label": "Vets observed", "value": "vets"},
@@ -112,7 +142,7 @@ def create_app():
         ], className="clinic-grid"),
     ], className="clinic-dashboard")
 
-    demand.register_callbacks(app, demand.load_demand_coverage_data())
+    demand.register_callbacks(app, block_demand(appointments, times))
     services.register_callbacks(app, periods=PERIODS)
 
     @app.callback(
@@ -171,6 +201,7 @@ def create_app():
     def update_species(period, weekday, slot, metric):
         summary, days = species.summarize_coverage(appointments, *PERIODS[period], weekday, times)
         fig = species.block_heatmap(summary, times, slot, days, metric=metric)
+        fig.update_xaxes(tickfont_size=11)
         fig.update_layout(margin=dict(l=65, r=12, t=8, b=48))
         fig.update_traces(colorbar_y=-0.17, colorbar_thickness=7, selector=dict(type="heatmap"))
         return fig, f"Visit details · {weekday} {slot}", species.block_details(summary, slot, days)
