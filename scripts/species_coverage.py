@@ -21,7 +21,11 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 ALL_DAYS = "All days"
 ALL_SERVICES = "All services"
 INK = "#182e2a"
-METRICS = {"average_visits": "Avg. visits", "vets": "Qualified vets"}
+METRICS = {
+    "average_visits": "Avg. visits",
+    "vets": "Qualified vets",
+    "average_vets": "Avg. qualified vets per day",
+}
 
 
 def load_inputs(database):
@@ -80,20 +84,26 @@ def summarize_coverage(appointments, veterinarians, services, first, last, weekd
         eligible_vets = veterinarians.loc[veterinarians["specialty"].map(lambda tags: specialty in tags)]
 
     visits = demand.groupby(["species", "time"])["app_id"].nunique().reindex(blocks, fill_value=0)
-    observed_assignments = matching[["vet_id", "time"]].drop_duplicates()
+    observed_assignments = matching[["vet_id", "date", "time"]].drop_duplicates()
     coverage = observed_assignments.merge(eligible_vets[["vet_id", "vet_name", "animals"]], on="vet_id")
     coverage = coverage.explode("animals")
-    counts = coverage.groupby(["animals", "time"])["vet_id"].nunique()
-    names = coverage.groupby(["animals", "time"])["vet_name"].agg(lambda group: ", ".join(sorted(set(group))))
+    by_species_block = coverage.groupby(["animals", "time"])
+    counts = by_species_block["vet_id"].nunique()
+    names = by_species_block["vet_name"].agg(lambda group: ", ".join(sorted(set(group))))
+    # Each row represents one qualified vet on one date in one block for one species.
+    vet_days = by_species_block.size()
     coverage_index = pd.MultiIndex.from_arrays(
         [blocks.get_level_values("species").str.casefold(), blocks.get_level_values("time")]
     )
 
     summary = visits.to_frame("visits")
-    summary["average_visits"] = summary["visits"] / (len(dates) or float("nan"))
+    day_count = len(dates)
+    denominator = day_count or float("nan")
+    summary["average_visits"] = summary["visits"] / denominator
     summary["vets"] = counts.reindex(coverage_index, fill_value=0).to_numpy()
+    summary["average_vets"] = vet_days.reindex(coverage_index, fill_value=0).to_numpy() / denominator
     summary["vet_names"] = names.reindex(coverage_index, fill_value="").to_numpy()
-    return summary, len(dates)
+    return summary, day_count
 
 
 def block_heatmap(summary, selected_block, days, *, metric):
@@ -108,13 +118,14 @@ def block_heatmap(summary, selected_block, days, *, metric):
 
     species = summary.index.get_level_values("species").unique().tolist()
     values = summary[metric].unstack("time").reindex(index=species, columns=TIME_BLOCKS)
-    demand = metric == "average_visits"
-    value_format = ".2f" if demand else "d"
+    distinct_vets = metric == "vets"
+    value_format = "d" if distinct_vets else ".2f"
     peak = max(1, float(values.max().max()))
-    hover_label = "Avg. visits" if demand else "Qualified vets observed"
+    hover_label = "Qualified vets observed" if distinct_vets else METRICS[metric]
     hover = f"<b>%{{y}} · %{{x}}</b><br>{hover_label}: %{{z:{value_format}}}"
-    if not demand:
-        names = summary["vet_names"].unstack("time").reindex(index=species, columns=TIME_BLOCKS)
+    names = None
+    if distinct_vets:
+        names = summary["vet_names"].unstack("time").reindex(index=species, columns=TIME_BLOCKS).to_numpy().tolist()
         hover += "<br>%{customdata}"
     figure.add_heatmap(
         x=list(TIME_BLOCKS), y=species, z=values.to_numpy().tolist(),
@@ -122,7 +133,7 @@ def block_heatmap(summary, selected_block, days, *, metric):
         colorscale=[[0, "#edf5f0"], [0.49, "#80b9a7"], [0.50, "#3b806d"], [1, "#0c5348"]],
         colorbar=dict(orientation="h", x=1, xanchor="right", y=-0.22, yanchor="top", len=0.46,
                       thickness=9, tickvals=[0, peak], tickformat=value_format, outlinewidth=0),
-        customdata=None if demand else names.to_numpy().tolist(),
+        customdata=names,
         hovertemplate=hover + "<extra></extra>",
     )
     for species_name, row in values.iterrows():
@@ -143,7 +154,7 @@ def block_details(summary, selected_block, days):
         return html.P("No block details for this selection.")
 
     details = summary.xs(selected_block, level="time")
-    headings = ("Species", "Completed visits", "Avg. visits", "Qualified vets observed")
+    headings = ("Species", "Completed visits", "Avg. visits", "Qualified vets observed", "Avg. qualified vets per day")
     cell_style = {"padding": "6px", "borderBottom": "1px solid #e4ebe6"}
     return [
         html.P(f"{details['visits'].sum():,} completed visits. Averages use all {days} matching calendar dates."),
@@ -155,19 +166,21 @@ def block_details(summary, selected_block, days):
                 html.Td(f"{row.visits:,}", style=cell_style),
                 html.Td(f"{row.average_visits:.2f}", style=cell_style),
                 html.Td(f"{row.vets:,}", title=row.vet_names or None, style=cell_style),
+                html.Td(f"{row.average_vets:.2f}", style=cell_style),
             ]) for row in details.itertuples()]),
         ], style={"width": "100%", "borderCollapse": "collapse", "textAlign": "left"},
             **{"aria-label": "Species demand and qualified veterinarians for the selected block"}),
-        html.P("Coverage counts qualified vets with completed appointments in the block. "
-               "A service filter also matches their registered specialty. Check the roster for future availability."),
+        html.P("Daily coverage counts each qualified vet with a completed appointment once per date and block. "
+               "The average includes dates with zero observed vets. "
+               "A service filter also matches their registered specialty."),
     ]
 
 
-def field(label, field_id, options, default):
+def field(label, field_id, options, default, *, style=None):
     return html.Div([
         html.Label(label, htmlFor=field_id),
         dcc.Dropdown(id=field_id, options=options, value=default, clearable=False, searchable=False),
-    ], className="clinic-field")
+    ], className="clinic-field", style=style)
 
 
 def build_layout(compact=False, *, database=DB_PATH):
@@ -182,7 +195,7 @@ def build_layout(compact=False, *, database=DB_PATH):
         field("Service category", "species-category", [ALL_SERVICES, *categories], ALL_SERVICES),
     ]
     if compact:
-        controls.append(field("Show", "species-metric", METRICS, "average_visits"))
+        controls.append(field("Show", "species-metric", METRICS, "average_visits", style={"minWidth": "198px"}))
 
     graphs = [dcc.Graph(id="species-chart", responsive=True, config={"displayModeBar": False})]
     if not compact:
@@ -243,7 +256,7 @@ def register_callbacks(app, periods=None, *, database=DB_PATH):
                       *detail_outputs, Input("species-dates", "start_date"), Input("species-dates", "end_date"),
                       *filters)
         def update_standalone(first, last, weekday, selected_block, category):
-            return figures_and_details(first, last, weekday, selected_block, category, METRICS)
+            return figures_and_details(first, last, weekday, selected_block, category, ("average_visits", "vets"))
 
 
 def create_app(database=DB_PATH):
