@@ -12,6 +12,11 @@ from dash import Dash, Input, Output, ctx, dcc, html
 from dash.exceptions import PreventUpdate
 from plotly.subplots import make_subplots
 
+try:
+    from scripts.time_blocks import TIME_BLOCKS as SHARED_TIME_BLOCKS, get_time_block
+except ImportError:
+    from time_blocks import TIME_BLOCKS as SHARED_TIME_BLOCKS, get_time_block
+
 DB_PATH = Path(__file__).resolve().parents[1] / "data" / "pet_clinic.db"
 
 WEEKDAY_OPTIONS = [
@@ -24,19 +29,19 @@ WEEKDAY_OPTIONS = [
     "Saturday",
     "Sunday",
 ]
-TIME_BLOCKS = ["09:00", "14:30", "17:30", "19:30"]
+TIME_BLOCKS = list(SHARED_TIME_BLOCKS)
 TIME_BLOCK_FILTER_OPTIONS = ["All", *TIME_BLOCKS]
 PERIOD_RANGES = {
     "Jan – Oct 2026": ("2026-01-01", "2026-10-31"),
     "Jan – May 2026": ("2026-01-01", "2026-05-31"),
     "Jun – Oct 2026": ("2026-06-01", "2026-10-31"),
 }
-DEFAULT_SELECTED_BLOCK = "17:30"
+DEFAULT_SELECTED_BLOCK = "Late afternoon"
 OVERLOAD_THRESHOLD = 6.0
 
 
 def load_demand_coverage_data(database: Path = DB_PATH) -> pd.DataFrame:
-    """Load completed appointments and compute average demand vs. vet coverage."""
+    """Load completed appointments and compute average demand vs. vet coverage by shared time block."""
     query = """
         SELECT
             a.app_id,
@@ -51,7 +56,7 @@ def load_demand_coverage_data(database: Path = DB_PATH) -> pd.DataFrame:
 
     raw = raw.dropna(subset=["start_time"]).copy()
     raw["date"] = raw["start_time"].dt.normalize()
-    raw["time_block"] = raw["start_time"].dt.strftime("%H:%M")
+    raw["time_block"] = raw["start_time"].map(get_time_block)
     raw = raw[raw["time_block"].isin(TIME_BLOCKS)].copy()
 
     period_frames = []
@@ -171,7 +176,7 @@ def build_layout() -> html.Div:
                                 ],
                             ),
                             html.Div(
-                                style={"width": "165px"},
+                                style={"width": "205px"},
                                 children=[
                                     dcc.Dropdown(
                                         id="dvc-timeblock-dropdown",
@@ -329,7 +334,7 @@ def register_callbacks(app: Dash, df_demand: pd.DataFrame) -> None:
                 textfont=dict(size=12, color="#1E293B"),
                 customdata=dff[["avg_assigned_vets", "appts_per_vet"]],
                 hovertemplate=(
-                    f"<b>{selected_weekday} %{{x}}</b> ({selected_period})<br>"
+                    f"<b>{selected_weekday} · %{{x}}</b> ({selected_period})<br>"
                     "Avg. appointments: <b>%{y}</b><br>"
                     "Avg. assigned vets: <b>%{customdata[0]}</b><br>"
                     "Appointments/vet: <b>%{customdata[1]}</b><extra></extra>"
@@ -370,7 +375,7 @@ def register_callbacks(app: Dash, df_demand: pd.DataFrame) -> None:
                 font=dict(size=12, color="#64748B"),
             ),
             xaxis=dict(
-                title=dict(text="Appointment start time", font=dict(size=12, color="#334155")),
+                title=dict(text="Appointment time block", font=dict(size=12, color="#334155")),
                 showgrid=False,
                 fixedrange=True,
             ),
@@ -476,7 +481,7 @@ def register_callbacks(app: Dash, df_demand: pd.DataFrame) -> None:
                 ],
             ),
             html.Div(
-                "Click any session bar or use the dropdowns above to inspect a different time block.",
+                "Click any time-block bar or use the dropdowns above to inspect a different block.",
                 style={"fontSize": "12px", "color": "#64748B", "marginTop": "4px"},
             ),
         ]
