@@ -87,3 +87,14 @@ body:has(.clinic-dashboard) { margin: 0; background: #f2f6f4; }
 :is(.sd-controls, .clinic-field) .dash-dropdown:focus-within {
     outline: 2px solid #88b49e;
 }
+
+/* Allow space for the workload legend when it wraps in a half-width panel. */
+.clinic-panel #workload-chart {
+    height: max(285px, var(--plot-height)) !important;
+}
+.workload-view .clinic-field { max-width: 225px; }
+.workload-view footer {
+    border-top: 1px solid #e5efea;
+    padding-top: 6px;
+}
+.workload-view #decision-note { line-height: 1.5; }

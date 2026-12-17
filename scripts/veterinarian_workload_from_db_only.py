@@ -26,7 +26,7 @@ from dash import dcc, html, Input, Output
 # ------------------------------------------------------------
 # 1. Settings
 # ------------------------------------------------------------
-PROJECT_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = PROJECT_DIR / "data" / "pet_clinic.db"
 
 AVAILABLE_HOURS_PER_VET_PER_MONTH = 160  # Estimated assumption, not roster data
